@@ -209,6 +209,8 @@ builder.Services.AddScoped<IParametrosAdminService, ParametrosAdminService>();
 builder.Services.AddScoped<IEstadisticasService, EstadisticasService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ICarritoService, CarritoService>();
+builder.Services.AddScoped<IBloqueoCarrito, BloqueoCarrito>();
+builder.Services.AddScoped<LitoralMarket.Web.Compra.CarritoActual>();
 builder.Services.AddScoped<IVentaEcommerceService, VentaEcommerceService>();
 builder.Services.AddScoped<IPedidoService, PedidoService>();
 builder.Services.AddScoped<IPagoEcommerceService, PagoEcommerceService>();
@@ -285,6 +287,10 @@ app.UseAuthorization();
 app.UseSession();
 
 app.UseMiddleware<AccessModeMiddleware>();
+
+// Cookie del carrito al cargar la página (evita carritos duplicados de invitados)
+app.Use(LitoralMarket.Web.Compra.CookieInvitado.Middleware);
+app.MapGet(LitoralMarket.Web.Compra.CookieInvitado.RutaIdentificar, () => Results.NoContent());
 
 app.MapRazorPages();
 app.MapControllers();

@@ -14,6 +14,8 @@ public class AccessModeMiddleware
         // cargarla (se redirige a /login) — rompe el logo tanto en el navbar como
         // en la propia pantalla de login.
         "/logo",
+        // Cookie del carrito: respuesta vacía, sin datos.
+        "/identificar",
         // APIs internas (webhook MP, polling de estado de pago, etc.):
         // tienen su propia lógica de autorización y NUNCA deben ser redirigidas a /login,
         // porque eso devolvería HTML al frontend que espera JSON y rompería el polling.

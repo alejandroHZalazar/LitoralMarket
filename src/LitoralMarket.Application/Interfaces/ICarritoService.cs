@@ -12,6 +12,15 @@ public interface ICarritoService
     /// en páginas que no deben generar un pedido vacío por el solo hecho de visitarlas.
     /// </summary>
     Task<int?> BuscarBorradorAsync(string guestToken, int? clienteId);
+
+    /// <summary>
+    /// true si el pedido sigue siendo un borrador de la tienda y no pertenece a otro cliente (para validar el número
+    /// guardado en la sesión antes de usarlo).
+    /// </summary>
+    Task<bool> EsCarritoVigenteAsync(int pedidoId, int? clienteId);
+
+    /// <summary>Un carrito armado como invitado pasa a ser del cliente que inició sesión.</summary>
+    Task AsignarClienteAsync(int pedidoId, int clienteId);
     Task AgregarItemAsync(int pedidoId, int productoId, decimal cantidad);
     Task QuitarItemAsync(int pedidoId, long lineaId);
     Task ActualizarCantidadAsync(int pedidoId, long lineaId, decimal cantidad);

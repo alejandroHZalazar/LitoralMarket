@@ -82,26 +82,38 @@ public class CarritoService : ICarritoService
     /// </summary>
     public async Task<int?> BuscarBorradorAsync(string guestToken, int? clienteId)
     {
-        Pedido? pedido = null;
-
         if (clienteId.HasValue)
         {
-            pedido = await _db.Pedidos.FirstOrDefaultAsync(p =>
-                p.FkCliente == clienteId &&
-                p.EsEcommerce == true &&
-                p.EstadoEcommerce == "borrador");
+            var delCliente = await ElegirBorradorAsync(Borradores().Where(p => p.FkCliente == clienteId));
+            if (delCliente.HasValue) return delCliente;
         }
 
-        if (pedido is null && !string.IsNullOrEmpty(guestToken))
-        {
-            pedido = await _db.Pedidos.FirstOrDefaultAsync(p =>
-                p.GuestToken == guestToken &&
-                p.EsEcommerce == true &&
-                p.EstadoEcommerce == "borrador");
-        }
-
-        return pedido?.Id;
+        // Por navegador solo se toman carritos sin cliente: el de otro usuario del mismo equipo no se hereda.
+        return string.IsNullOrEmpty(guestToken)
+            ? null
+            : await ElegirBorradorAsync(Borradores().Where(p => p.GuestToken == guestToken && p.FkCliente == null));
     }
+
+    public Task<bool> EsCarritoVigenteAsync(int pedidoId, int? clienteId) =>
+        Borradores().AnyAsync(p => p.Id == pedidoId && (p.FkCliente == null || p.FkCliente == clienteId));
+
+    public async Task AsignarClienteAsync(int pedidoId, int clienteId)
+    {
+        var pedido = await _db.Pedidos.FindAsync(pedidoId);
+        if (pedido is null || pedido.FkCliente is not null) return;
+        pedido.FkCliente = clienteId;
+        await _db.SaveChangesAsync();
+    }
+
+    private IQueryable<Pedido> Borradores() =>
+        _db.Pedidos.Where(p => p.EsEcommerce == true && p.EstadoEcommerce == "borrador");
+
+    // Si hay varios (duplicados anteriores): siempre el mismo, primero los que tienen productos y entre ellos el último.
+    private static Task<int?> ElegirBorradorAsync(IQueryable<Pedido> consulta) =>
+        consulta.OrderByDescending(p => p.Detalles.Any())
+                .ThenByDescending(p => p.Id)
+                .Select(p => (int?)p.Id)
+                .FirstOrDefaultAsync();
 
     public async Task<int> ObtenerOCrearBorradorAsync(string guestToken, int? clienteId)
     {
@@ -569,6 +581,9 @@ public class CarritoService : ICarritoService
 
     private async Task ActualizarTotalPedidoAsync(int pedidoId)
     {
+        // La suma se hace en la base: primero hay que guardar la línea nueva, el cambio de cantidad o la baja.
+        await _db.SaveChangesAsync();
+
         var total = await _db.PedidoDetalles
             .Where(d => d.FkPedido == pedidoId)
             .SumAsync(d => d.Subtotal ?? 0);

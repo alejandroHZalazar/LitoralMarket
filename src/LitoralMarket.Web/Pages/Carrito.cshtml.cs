@@ -1,5 +1,6 @@
 using LitoralMarket.Application.DTOs;
 using LitoralMarket.Application.Interfaces;
+using LitoralMarket.Web.Compra;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -10,8 +11,11 @@ public class CarritoModel : PageModel
     private readonly ICarritoService _carrito;
     private readonly IParametrosService _parametros;
 
-    public CarritoModel(ICarritoService carrito, IParametrosService parametros)
+    private readonly CarritoActual _actual;
+
+    public CarritoModel(ICarritoService carrito, IParametrosService parametros, CarritoActual actual)
     {
+        _actual = actual;
         _carrito = carrito;
         _parametros = parametros;
     }
@@ -25,47 +29,10 @@ public class CarritoModel : PageModel
     public decimal              Ahorro        { get; private set; }
     public bool                 PreciosSinIva { get; private set; }
 
-    private async Task<int> ObtenerPedidoIdAsync()
-    {
-        var clienteId = ObtenerClienteId();
-        var guestToken = ObtenerOCrearGuestToken();
-        var pedidoId = HttpContext.Session.GetInt32("PedidoId");
-
-        if (!pedidoId.HasValue)
-        {
-            pedidoId = await _carrito.ObtenerOCrearBorradorAsync(guestToken, clienteId);
-            HttpContext.Session.SetInt32("PedidoId", pedidoId.Value);
-        }
-
-        return pedidoId.Value;
-    }
-
-    private int? ObtenerClienteId()
-    {
-        var claim = User.FindFirst("clienteId");
-        return claim is not null && int.TryParse(claim.Value, out var id) ? id : null;
-    }
-
-    private string ObtenerOCrearGuestToken()
-    {
-        const string cookieName = "litoral_guest";
-        if (Request.Cookies.TryGetValue(cookieName, out var token) && !string.IsNullOrEmpty(token))
-            return token;
-
-        token = Guid.NewGuid().ToString();
-        Response.Cookies.Append(cookieName, token, new CookieOptions
-        {
-            Expires = DateTimeOffset.UtcNow.AddDays(30),
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict,
-            IsEssential = true
-        });
-        return token;
-    }
-
     public async Task OnGetAsync()
     {
-        var pedidoId = await ObtenerPedidoIdAsync();
+        await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+        var pedidoId = await _actual.ObtenerOCrearAsync(HttpContext);
 
         // Sincronizar: refresca precios/costos y elimina sin stock (ya persiste el total)
         var sync = await _carrito.SincronizarCarritoAsync(pedidoId);
@@ -86,9 +53,10 @@ public class CarritoModel : PageModel
     // POST estándar (fallback sin JS)
     public async Task<IActionResult> OnPostAgregarAsync(int productoId, decimal cantidad = 1)
     {
-        var pedidoId = await ObtenerPedidoIdAsync();
         try
         {
+            await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+            var pedidoId = await _actual.ObtenerOCrearAsync(HttpContext);
             await _carrito.AgregarItemAsync(pedidoId, productoId, cantidad);
             TempData["Mensaje"] = "Producto agregado al carrito";
             return RedirectToPage("/Index");
@@ -105,7 +73,8 @@ public class CarritoModel : PageModel
     {
         try
         {
-            var pedidoId = await ObtenerPedidoIdAsync();
+            await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+            var pedidoId = await _actual.ObtenerOCrearAsync(HttpContext);
             await _carrito.AgregarItemAsync(pedidoId, productoId, cantidad);
             var items = await _carrito.ObtenerItemsAsync(pedidoId);
             return new JsonResult(new { ok = true, cantidadCarrito = items.Count });
@@ -121,25 +90,32 @@ public class CarritoModel : PageModel
 
     public async Task<IActionResult> OnPostQuitarAsync(long lineaId)
     {
-        var pedidoId = HttpContext.Session.GetInt32("PedidoId");
-        if (pedidoId.HasValue)
-            await _carrito.QuitarItemAsync(pedidoId.Value, lineaId);
+        try
+        {
+            await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+            var pedidoId = await _actual.DeLaSesionAsync(HttpContext);
+            if (pedidoId.HasValue)
+                await _carrito.QuitarItemAsync(pedidoId.Value, lineaId);
+        }
+        catch (InvalidOperationException ex)
+        {
+            TempData["Error"] = ex.Message;
+        }
         return RedirectToPage();
     }
 
     public async Task<IActionResult> OnPostActualizarCantidadAsync(long lineaId, decimal cantidad)
     {
-        var pedidoId = HttpContext.Session.GetInt32("PedidoId");
-        if (pedidoId.HasValue)
+        try
         {
-            try
-            {
+            await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+            var pedidoId = await _actual.DeLaSesionAsync(HttpContext);
+            if (pedidoId.HasValue)
                 await _carrito.ActualizarCantidadAsync(pedidoId.Value, lineaId, cantidad);
-            }
-            catch (InvalidOperationException ex)
-            {
-                TempData["Error"] = ex.Message;
-            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            TempData["Error"] = ex.Message;
         }
         return RedirectToPage();
     }

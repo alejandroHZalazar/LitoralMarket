@@ -1,5 +1,6 @@
 using LitoralMarket.Application.DTOs;
 using LitoralMarket.Application.Interfaces;
+using LitoralMarket.Web.Compra;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -12,12 +13,16 @@ public class CheckoutPageModel : PageModel
     private readonly IDireccionEntregaRepository  _direcciones;
     private readonly IParametrosService           _params;
 
+    private readonly CarritoActual                _actual;
+
     public CheckoutPageModel(
         ICarritoService             carrito,
         IPedidoService              pedidos,
         IDireccionEntregaRepository direcciones,
-        IParametrosService          parametros)
+        IParametrosService          parametros,
+        CarritoActual               actual)
     {
+        _actual      = actual;
         _carrito     = carrito;
         _pedidos     = pedidos;
         _direcciones = direcciones;
@@ -45,7 +50,8 @@ public class CheckoutPageModel : PageModel
 
     public async Task<IActionResult> OnGetAsync()
     {
-        var pedidoId = HttpContext.Session.GetInt32("PedidoId");
+        await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+        var pedidoId = await _actual.DeLaSesionAsync(HttpContext);
         if (!pedidoId.HasValue) return RedirectToPage("/Carrito");
 
         try
@@ -101,7 +107,9 @@ public class CheckoutPageModel : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        var pedidoId = HttpContext.Session.GetInt32("PedidoId");
+        // Bloqueado hasta terminar: no se pueden agregar productos mientras se confirma.
+        await using var bloqueo = await _actual.BloquearAsync(HttpContext);
+        var pedidoId = await _actual.DeLaSesionAsync(HttpContext);
         if (!pedidoId.HasValue) return RedirectToPage("/Carrito");
 
         // ── Validación condicional por tipo de usuario ───────────────

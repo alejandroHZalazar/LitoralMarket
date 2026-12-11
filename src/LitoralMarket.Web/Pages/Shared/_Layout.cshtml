@@ -53,11 +53,16 @@
     var visitanteSinCarrito = modoAcceso == "credenciales" && !estaLogueado;
 
     var pedidoId = visitanteSinCarrito ? null : Context.Session.GetInt32("PedidoId");
+    int? _clienteId = LitoralMarket.Web.Compra.CarritoActual.ClienteId(Context);
+    // El número guardado puede ser de un pedido ya enviado (desde otro equipo) o de otro usuario.
+    if (pedidoId.HasValue && !await CarritoSvc.EsCarritoVigenteAsync(pedidoId.Value, _clienteId))
+    {
+        Context.Session.Remove("PedidoId");
+        pedidoId = null;
+    }
     if (!visitanteSinCarrito && !pedidoId.HasValue)
     {
-        var _clienteIdClaim = User.FindFirst("clienteId");
-        int? _clienteId = _clienteIdClaim is not null && int.TryParse(_clienteIdClaim.Value, out var _cid) ? _cid : null;
-        var _guestToken = Context.Request.Cookies["litoral_guest"] ?? string.Empty;
+        var _guestToken = LitoralMarket.Web.Compra.CookieInvitado.Leer(Context) ?? string.Empty;
 
         pedidoId = await CarritoSvc.BuscarBorradorAsync(_guestToken, _clienteId);
         if (pedidoId.HasValue)
@@ -871,5 +876,10 @@
 <script src="~/js/tema.js" asp-append-version="true"></script>
 <script src="~/js/prefetch.js" asp-append-version="true" defer></script>
 @await RenderSectionAsync("Scripts", required: false)
+@if (LitoralMarket.Web.Compra.CookieInvitado.Leer(Context) is null)
+{
+    @* Llegada desde otro sitio: se pide la cookie del carrito con una solicitud propia, antes de que se agregue algo. *@
+    <script>fetch('/identificar', { credentials: 'same-origin' });</script>
+}
 </body>
 </html>
